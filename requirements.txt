@@ -1,0 +1,6 @@
+foundry-local-sdk
+flask
+flask-cors
+pandas
+numpy
+pytest
