@@ -1,8 +1,6 @@
 """
-llm.py — Foundry Local LLM & Embedding Entegrasyonu
------------------------------------------------------
-Hem chat (cevap üretme) hem de embedding (vektör oluşturma)
-modellerini yöneten singleton yapısı.
+llm.py — Model yönetimi.
+Foundry Local üzerine chat ve embedding modellerini başlatır ve kullanır.
 """
 
 import os
@@ -11,15 +9,15 @@ from typing import Any
 
 from foundry_local_sdk import Configuration, FoundryLocalManager  # type: ignore
 
-# Model isimleri — ihtiyaca göre değiştirilebilir
+# Kullanılacak modeller
 CHAT_MODEL      = "qwen2.5-1.5b"            # Orta seviye (hız ve zeka dengesi)
 EMBEDDING_MODEL = "qwen3-embedding-0.6b"  # Embedding üretimi için
 
-# Güvenlik eşiği: bu skorun altındaki sonuçlar "bilmiyorum" döndürür
-# 0.40 = biraz gevşek (daha fazla cevap), 0.55 = katı (sadece yüksek eşleşme)
+# Benzerlik eşiği: altındaki sonuçlar için model çağrılmaz
+# 0.40 = biraz gevşek, 0.55 = sıkı (sadece yüksek eşleşme)
 SIMILARITY_THRESHOLD = 0.40
 
-# Sistem promptu — modelin davranışını belirler
+# Sistem promptu — modelin davranışını sınırlandırır
 SYSTEM_PROMPT = """You are a helpful first-aid assistant.
 Answer the user's question using ONLY the provided context below.
 Rules:
@@ -32,10 +30,7 @@ Rules:
 
 
 class RAGEngine:
-    """
-    RAG pipeline'ını yöneten ana sınıf.
-    Hem embedding hem de chat modelini tutar.
-    """
+    """Chat ve embedding modellerini bir arada yöneten sınıf."""
 
     def __init__(self) -> None:
         self._manager: Any          = None
@@ -77,7 +72,7 @@ class RAGEngine:
         print("✅ Tüm modeller hazır!\n")
 
     def embed(self, text: str) -> list[float]:
-        """Bir metni embedding vektörüne dönüştürür."""
+        """Metni embedding vektörüne dönüştürür."""
         result = self._embedding_client.generate_embedding(text)  # type: ignore[union-attr]
         if hasattr(result, "data"):
             return result.data[0].embedding
@@ -86,17 +81,8 @@ class RAGEngine:
         return list(result)
 
     def answer(self, user_question: str, context_chunks: list[dict]) -> str:
-        """
-        Retrieval sonuçlarını kullanarak LLM'den cevap üretir.
-
-        Args:
-            user_question: Kullanıcının sorusu
-            context_chunks: retrieval.get_top_chunks() çıktısı
-
-        Returns:
-            Modelin ürettiği cevap metni
-        """
-        # Eşik altındaki chunk'ları filtrele
+        """Generates an answer from the LLM using retrieval results."""
+        # Filter out results below threshold
         relevant_chunks = [
             c for c in context_chunks if c["score"] >= SIMILARITY_THRESHOLD
         ]
@@ -107,7 +93,7 @@ class RAGEngine:
                 "Please contact a healthcare professional or call emergency services."
             )
 
-        # Tüm alakalı chunk'ları numaralı bağlam olarak birleştir
+        # Sonuçları numaralı bağlam olarak birleştir
         context_parts = []
         for i, chunk in enumerate(relevant_chunks, 1):
             context_parts.append(
@@ -116,7 +102,7 @@ class RAGEngine:
             )
         combined_context = "\n\n".join(context_parts)
 
-        # LLM'e gönderilecek mesajlar
+        # Modele gönderilecek mesajlar
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -128,7 +114,7 @@ class RAGEngine:
             }
         ]
 
-        # Sorgu önbelleği: Aynı soruya tutarlı cevap vermek için
+        # Aynı soruya tutarlı cevap verebilmek için basit önbelleğ
         if not hasattr(self, "_query_cache"):
             self._query_cache: dict[str, str] = {}
 
@@ -144,7 +130,7 @@ class RAGEngine:
         answer_text = re.sub(r'\*{1,3}([^*]+)\*{1,3}', r'\1', answer_text)  # bold/italic
         answer_text = re.sub(r'#{1,6}\s*', '', answer_text)  # başlıklar
 
-        # Cevabı önbelleğe kaydet
+        # Önbelleğe kayıt
         self._query_cache[cache_key] = answer_text
 
         return answer_text

@@ -1,8 +1,6 @@
 """
-retrieval.py — Semantik Arama (Vector Search)
-----------------------------------------------
-SQLite'dan embedding'leri çekip cosine similarity ile en alakalı
-dokümanları bulan fonksiyonları içerir.
+retrieval.py — Vektör arama.
+Cosine similarity ile SQLite veritabanından en alakalı kaynakları bulur.
 """
 
 import json
@@ -15,7 +13,7 @@ DB_PATH = os.path.join("db", "rag.db")
 
 
 def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
-    """İki vektör arasındaki cosine similarity'yi hesaplar (0-1 arası)."""
+    """İki vektör arasındaki cosine similarity'yi hesaplar."""
     a = np.array(vec_a, dtype=np.float32)
     b = np.array(vec_b, dtype=np.float32)
     norm_a = np.linalg.norm(a)
@@ -26,13 +24,7 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 def get_top_chunks(query_embedding: list[float], top_k: int = 3) -> list[dict]:
-    """
-    SQLite'daki tüm belgelerle cosine similarity hesaplayarak
-    en alakalı top_k chunk'ı döndürür.
-
-    Returns:
-        [{"question": str, "answer": str, "source": str, "score": float}, ...]
-    """
+    """Sorguya en yakın top_k kaynağı döndürür."""
     if not os.path.exists(DB_PATH):
         raise FileNotFoundError(
             f"Veritabanı bulunamadı: {DB_PATH}\n"
@@ -48,7 +40,7 @@ def get_top_chunks(query_embedding: list[float], top_k: int = 3) -> list[dict]:
     if not rows:
         return []
 
-    # Her kayıt için similarity hesapla
+    # Tüm kayıtlar için benzerlik hesapla
     results = []
     for question, answer, source, emb_json in rows:
         doc_embedding = json.loads(emb_json)
@@ -60,7 +52,7 @@ def get_top_chunks(query_embedding: list[float], top_k: int = 3) -> list[dict]:
             "score": score
         })
 
-    # Aynı soruya sahip kayıtları tekilleştir (en yüksek skoru tut)
+    # Aynı soruya ait tekrar eden kayıtları temizle, en yüksek skoru tut
     seen: dict[str, dict] = {}
     for item in results:
         key = item["question"].strip().lower()
@@ -68,7 +60,7 @@ def get_top_chunks(query_embedding: list[float], top_k: int = 3) -> list[dict]:
             seen[key] = item
     results = list(seen.values())
 
-    # Skora göre sırala ve en iyileri döndür
+    # Skorа göre sırala ve en iyileri döndür
     results.sort(key=lambda x: x["score"], reverse=True)
     return results[:top_k]
 

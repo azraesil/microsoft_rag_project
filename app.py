@@ -1,11 +1,6 @@
 """
-app.py — Flask Web Sunucusu
-----------------------------
-RAG chatbot'un web arayüzünü sunar.
-Endpoint'ler:
-  GET  /          → Ana sayfa (index.html)
-  POST /ask       → Soru sor, cevap al
-  GET  /health    → Sistem durumu
+app.py — Web sunucusu.
+Üç endpoint sunar: ana sayfa, soru-cevap ve sistem durumu.
 """
 
 from flask import Flask, jsonify, render_template, request
@@ -20,25 +15,13 @@ CORS(app)
 
 @app.route("/")
 def index():
-    """Ana sayfa — chat arayüzü."""
+    """Ana sayfayı döndürür."""
     return render_template("index.html")
 
 
 @app.route("/ask", methods=["POST"])
 def ask():
-    """
-    Kullanıcının sorusunu alır, RAG pipeline'ını çalıştırır ve cevap döndürür.
-    
-    Request body (JSON):
-        {"question": "What to do for a bleeding wound?"}
-    
-    Response (JSON):
-        {
-          "answer": "...",
-          "sources": [{"question": "...", "score": 0.89}, ...],
-          "success": true
-        }
-    """
+    """Soruyu alır, RAG pipeline'ını çalıştırır, cevabı döndürür."""
     data = request.get_json(silent=True)
     if not data or not data.get("question", "").strip():
         return jsonify({"success": False, "error": "Soru boş olamaz."}), 400
@@ -46,18 +29,18 @@ def ask():
     user_question = data["question"].strip()
 
     try:
-        # 1. Soruyu embed et
+        # Soruyu vektöre dönüştür
         query_embedding = rag_engine.embed(user_question)
 
-        # 2. En alakalı chunk'ları getir (plan gereği 2-3 chunk)
+        # En yakın 3 kaynağı bul
         top_chunks = get_top_chunks(query_embedding, top_k=3)
 
-        # 3. LLM ile cevap üret
+        # Cevabı üret
         answer = rag_engine.answer(user_question, top_chunks)
 
-        # 4. Kaynak bilgilerini hazırla (UI'da gösterilecek)
+        # Kaynak bilgilerini hazırla
         def clean_question(raw: str) -> str:
-            """["How to treat X?", "What to do for X?"] → 'How to treat X?'"""
+            """Ham soru metnindeki köşeli parantez ve tırnakları temizler."""
             import ast, re
             try:
                 parsed = ast.literal_eval(raw)
@@ -65,17 +48,17 @@ def ask():
                     return str(parsed[0])
             except Exception:
                 pass
-            # Köşeli parantez ve tırnak varsa elle temizle
+            # Manuel temizleme
             cleaned = re.sub(r'^\[[\"\']|[\"\'].*$', '', raw).strip()
             return cleaned or raw
 
         sources = [
             {
                 "question": clean_question(chunk["question"]),
-                "score": round(chunk["score"] * 100, 1)  # % olarak
+                "score": round(chunk["score"] * 100, 1)
             }
             for chunk in top_chunks
-            if chunk["score"] >= 0.35  # çok düşük skorları gösterme
+            if chunk["score"] >= 0.35
         ]
 
         return jsonify({
@@ -99,7 +82,7 @@ def ask():
 
 @app.route("/health")
 def health():
-    """Sistem durumunu ve veritabanı istatistiklerini döndürür."""
+    """Sistem ve veritabanı durumunu döndürür."""
     stats = get_db_stats()
     return jsonify({
         "status": "ok",
@@ -109,7 +92,7 @@ def health():
 
 
 if __name__ == "__main__":
-    # Uygulama başlarken modelleri yükle
+    # Modelleri başlangıçta yükle
     print("=" * 50)
     print("  🚑 Acil Yardım RAG Asistanı")
     print("=" * 50)
